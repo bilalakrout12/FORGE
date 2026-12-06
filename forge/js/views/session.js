@@ -8,6 +8,8 @@ import { startRest, stopRest, unlockAudio, keepAwake } from '../timer.js';
 
 let tick = null;
 let onScroll = null;
+// Exercice et série affichés en grand (gardés d'un rafraîchissement à l'autre)
+let focusW = null, focusI = 0, focusJ = null;
 export function leave() {
   clearInterval(tick);
   tick = null;
@@ -15,17 +17,49 @@ export function leave() {
   if (onScroll) window.removeEventListener('scroll', onScroll);
 }
 
-const restLabel = (s) => (!s ? 'enchaîner' : s >= 60 ? `${Math.floor(s / 60)}\u00a0min${s % 60 ? '\u00a0' + (s % 60) : ''}` : `${s}\u00a0s`);
+const restLabel = (s) => (!s ? 'enchaîner' : s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ' ' + (s % 60) : ''}` : `${s} s`);
 const inVal = (v) => (v === null || v === undefined || isNaN(v) ? '' : String(Math.round(v * 100) / 100).replace('.', ','));
 const range = (T) => (T.min === T.max ? `${T.min}` : `${T.min} à ${T.max}`);
+const firstOpen = (it) => it.sets.findIndex((s) => !s.ok);
+const tagOf = (it, i) => (it.tag && it.tag !== '+' ? it.tag : String(i + 1));
 
-function exHTML(w, it, i) {
+// Valeurs proposées quand une case est vide : série précédente, objectif, ou dernière séance
+function defaults(w, i, j) {
+  const it = w.items[i];
+  const ex = EXERCISES[it.ex] || {};
+  const T = it.target;
+  const sug = w.done ? null : suggestion(T, it.ex, w, w.deload);
+  const last = lastPerformance(it.ex, w);
+  const ps = last ? last.sets[j] : null;
+  const prevHere = j > 0 ? it.sets[j - 1].kg : '';
+  const kg = prevHere !== '' ? prevHere : sug && sug.kg != null ? inVal(sug.kg) : ps ? inVal(num(ps.kg)) : ex.bw ? '0' : '';
+  const reps = ps ? String(ps.reps) : String(T.max);
+  const rir = T.rir !== '—' ? String(T.rir).split('-')[0] : '';
+  return { kg, reps, rir };
+}
+
+function pickFocus(w) {
+  if (focusW !== w.id) {
+    focusW = w.id;
+    const k = w.items.findIndex((it) => firstOpen(it) >= 0);
+    focusI = k >= 0 ? k : 0;
+    focusJ = null;
+  }
+  focusI = Math.max(0, Math.min(focusI, w.items.length - 1));
+  const it = w.items[focusI];
+  if (!it) return { i: 0, j: null };
+  let j = focusJ;
+  if (j === null || j >= it.sets.length) { j = firstOpen(it); if (j < 0) j = null; }
+  return { i: focusI, j };
+}
+
+function focusHTML(w, i, j) {
+  const it = w.items[i];
   const ex = EXERCISES[it.ex] || { name: it.ex, m: [], unit: 'kg', type: 'iso' };
   const T = it.target;
   const sug = w.done ? null : suggestion(T, it.ex, w, w.deload);
   const last = lastPerformance(it.ex, w);
-  const lastSets = last ? last.sets : [];
-  const unit = ex.unit === 'cm' ? 'cm' : ex.bw ? 'lest' : 'kg';
+  const unit = ex.unit === 'cm' ? 'cm' : ex.bw ? 'kg de lest' : 'kg';
   const showRir = T.rir !== '—';
   const bodyKg = latestWeight();
   const hist = exerciseHistory(it.ex, w);
@@ -33,52 +67,73 @@ function exHTML(w, it, i) {
   const cur = workingSets(it);
   const curBest = cur.length ? Math.max(...cur.map((s) => setScore(it.ex, s, bodyKg))) : 0;
   const isPR = prevBest !== null && curBest > prevBest + 0.01;
-  const okCount = it.sets.filter((s) => s.ok).length;
-  const complete = okCount === it.sets.length && it.sets.length > 0;
   const next = T.ss && !T.rest ? w.items[i + 1] : null;
+  const step = ex.unit === 'cm' ? 5 : ex.inc || 2.5;
 
   const targetBits = [`${T.sets} × ${range(T)}${ex.uni ? ' par côté' : ''}`];
   targetBits.push(showRir ? `${T.rir} en réserve` : 'vitesse maximale');
   targetBits.push(next ? `enchaîner avec ${EXERCISES[next.ex]?.name || 'le suivant'}` : `repos ${restLabel(T.rest)}`);
 
   let note = '';
+  const clean = (t) => esc(t.replace(/^Dernière fois[^:]*: [^.]*\. ?/, ''));
   if (sug && ex.type === 'explo' && ex.unit !== 'cm') {
     if (sug.kg) note = `<p class="ex-note">Objectif <b>${inVal(sug.kg)} kg</b>, comme la dernière fois.</p>`;
   } else if (sug) {
-    if (sug.kg != null && ex.unit !== 'cm') note = `<p class="ex-note ${sug.up ? 'up' : ''}">Objectif <b>${inVal(sug.kg)} ${unit === 'lest' ? 'kg de lest' : 'kg'}</b>. ${esc(sug.text.replace(/^Dernière fois[^:]*: [^.]*\. ?/, ''))}</p>`;
-    else note = `<p class="ex-note">${esc(sug.text.replace(/^Dernière fois[^:]*: [^.]*\. ?/, ''))}</p>`;
+    if (sug.kg != null && ex.unit !== 'cm') note = `<p class="ex-note ${sug.up ? 'up' : ''}">Objectif <b>${inVal(sug.kg)} ${unit}</b>. ${clean(sug.text)}</p>`;
+    else note = `<p class="ex-note">${clean(sug.text)}</p>`;
   }
 
-  const rows = it.sets.map((s, j) => {
-    const ps = lastSets[j];
-    const prevHere = j > 0 ? it.sets[j - 1].kg : '';
-    const phKg = prevHere !== '' ? prevHere : sug && sug.kg != null ? inVal(sug.kg) : ps ? inVal(num(ps.kg)) : ex.bw ? '0' : '';
-    const phReps = ps ? String(ps.reps) : String(T.max);
-    const phRir = showRir ? String(T.rir).split('-')[0] : '';
-    const prev = ps ? (ex.unit === 'cm' ? `${inVal(num(ps.kg))} cm` : `${inVal(num(ps.kg))} × ${ps.reps}`) : '–';
-    return `<div class="set set-grid ${s.ok ? 'done' : ''} ${showRir ? '' : 'norir'}" data-i="${i}" data-j="${j}">
-      <span class="s-n">${j + 1}</span>
-      <span class="s-prev">${prev}</span>
-      <input data-f="kg" data-i="${i}" data-j="${j}" inputmode="decimal" enterkeyhint="next" value="${esc(s.kg)}" placeholder="${esc(phKg)}" aria-label="Série ${j + 1}, ${unit}">
-      <input data-f="reps" data-i="${i}" data-j="${j}" inputmode="numeric" enterkeyhint="next" value="${esc(s.reps)}" placeholder="${esc(phReps)}" aria-label="Série ${j + 1}, répétitions">
-      ${showRir ? `<input data-f="rir" data-i="${i}" data-j="${j}" inputmode="numeric" enterkeyhint="done" value="${esc(s.rir)}" placeholder="${esc(phRir)}" aria-label="Série ${j + 1}, répétitions en réserve">` : ''}
-      <button class="s-chk" data-act="check" data-i="${i}" data-j="${j}" aria-label="${s.ok ? 'Annuler la série' : 'Valider la série'} ${j + 1}">${icon('check')}</button>
+  let curHTML;
+  if (j !== null) {
+    const s = it.sets[j];
+    const ph = defaults(w, i, j);
+    const rirNow = s.rir !== '' ? String(s.rir) : '';
+    curHTML = `<p class="cur-label">Série ${j + 1} sur ${it.sets.length}${s.ok ? '<span>validée, modifiable</span>' : ''}</p>
+      <div class="cur">
+        <div>
+          <label class="cur-val"><input data-f="kg" data-i="${i}" data-j="${j}" inputmode="decimal" enterkeyhint="next" value="${esc(s.kg !== '' ? s.kg : ph.kg)}" placeholder="0" aria-label="Charge en ${unit}"><span class="cur-unit">${ex.unit === 'cm' ? 'cm' : 'kg'}</span></label>
+          <div class="cur-steps"><button data-act="step" data-f="kg" data-d="${-step}" aria-label="Retirer ${inVal(step)}">−${inVal(step)}</button><button data-act="step" data-f="kg" data-d="${step}" aria-label="Ajouter ${inVal(step)}">+${inVal(step)}</button></div>
+        </div>
+        <div>
+          <label class="cur-val"><input data-f="reps" data-i="${i}" data-j="${j}" inputmode="numeric" enterkeyhint="done" value="${esc(s.reps !== '' ? s.reps : ph.reps)}" placeholder="0" aria-label="Répétitions"><span class="cur-unit">reps</span></label>
+          <div class="cur-steps"><button data-act="step" data-f="reps" data-d="-1" aria-label="Une répétition de moins">−1</button><button data-act="step" data-f="reps" data-d="1" aria-label="Une répétition de plus">+1</button></div>
+        </div>
+      </div>
+      ${showRir ? `<div class="rir" role="group" aria-label="Répétitions en réserve"><span class="rir-l">En réserve</span>${[0, 1, 2, 3, 4].map((v) => `<button data-act="rir" data-v="${v}" class="${rirNow === String(v) ? 'on' : !rirNow && ph.rir === String(v) ? 'ph' : ''}" aria-pressed="${rirNow === String(v)}">${v}${v === 4 ? '+' : ''}</button>`).join('')}</div>` : ''}
+      <button class="btn primary wide validate" data-act="check" data-i="${i}" data-j="${j}">${s.ok ? 'Enregistrer' : `Valider la série ${j + 1}`}</button>`;
+  } else {
+    const nextOpen = w.items.findIndex((x, k) => k !== i && firstOpen(x) >= 0);
+    curHTML = `<p class="cur-label">Toutes les séries sont faites</p>
+      ${w.done ? '' : nextOpen >= 0
+        ? `<button class="btn primary wide validate" data-act="goto" data-i="${nextOpen}">Exercice suivant : ${esc(EXERCISES[w.items[nextOpen].ex]?.name || '')}</button>`
+        : `<button class="btn primary wide validate" data-act="finish">Terminer la séance</button>`}`;
+  }
+
+  const rows = it.sets.map((s, k) => {
+    const ph = defaults(w, i, k);
+    const kg = s.kg !== '' ? s.kg : ph.kg;
+    const reps = s.reps !== '' ? s.reps : ph.reps;
+    const val = ex.unit === 'cm' ? `${kg || '–'} cm` : `${kg || '–'} ${ex.bw ? 'kg de lest' : 'kg'} × ${reps}`;
+    const isPh = !s.ok && s.kg === '' && s.reps === '';
+    return `<div class="setrow ${s.ok ? 'done' : ''} ${k === j ? 'on' : ''}">
+      <button class="s-sel" data-act="sel" data-j="${k}"><span class="s-n">Série ${k + 1}</span><span class="s-v ${isPh ? 'ph' : ''}">${esc(val)}${s.ok && s.rir !== '' && showRir ? `, ${esc(s.rir)} en réserve` : ''}</span></button>
+      <button class="s-chk" data-act="check" data-i="${i}" data-j="${k}" aria-label="${s.ok ? 'Annuler' : 'Valider'} la série ${k + 1}">${icon('check')}</button>
     </div>`;
   }).join('');
 
-  return `<section class="ex ${complete ? 'complete' : ''}" id="ex-${i}">
-    <div class="ex-hd">
-      <span class="ex-idx">${esc(it.tag || '+')}</span>
-      <div><h2>${esc(ex.name)}${isPR ? '<span class="record">Record</span>' : ''}</h2>
-        <p class="ex-target">${targetBits.join(', ')}</p></div>
-      <button class="icon-btn" data-act="menu-ex" data-i="${i}" aria-label="Options de ${esc(ex.name)}">${icon('more')}</button>
-    </div>
+  return `<section class="focus" id="ex-${i}">
+    <div class="focus-hd"><h1>${esc(ex.name)}${isPR ? ' <span class="record">record</span>' : ''}</h1>
+      <button class="icon-btn" data-act="menu-ex" data-i="${i}" aria-label="Options de ${esc(ex.name)}">${icon('more')}</button></div>
+    <p class="focus-target">Exercice ${i + 1} sur ${w.items.length}. ${targetBits.join(', ')}.</p>
     ${note}
-    <div class="sets">
-      <div class="sets-hd set-grid ${showRir ? '' : 'norir'}"><span>Série</span><span>Avant</span><span>${unit}</span><span>Reps</span>${showRir ? '<span>Réserve</span>' : ''}<span></span></div>
-      ${rows}
-    </div>
+    ${last ? `<p class="ex-note">La dernière fois : ${esc(setsSummary(last.sets, it.ex))}.</p>` : ''}
+    ${curHTML}
+    <div class="setlist">${rows}</div>
     <button class="link add-set" data-act="addset" data-i="${i}">Ajouter une série</button>
+    <div class="focus-nav">
+      ${i > 0 ? `<button class="link" data-act="goto" data-i="${i - 1}">Exercice précédent</button>` : '<span></span>'}
+      ${i < w.items.length - 1 ? `<button class="link" data-act="goto" data-i="${i + 1}">Exercice suivant</button>` : ''}
+    </div>
   </section>`;
 }
 
@@ -87,104 +142,170 @@ export function render(root, id) {
   const w = state.workouts.find((x) => x.id === id);
   if (!w) { go('#/week'); return; }
   if (!w.done) keepAwake(true);
-  const total = w.items.reduce((s, it) => s + it.sets.length, 0);
-  const okAll = w.items.reduce((s, it) => s + it.sets.filter((x) => x.ok).length, 0);
   const st = workoutStats(w);
   const code = state.templates[w.tpl]?.code;
+  const { i, j } = pickFocus(w);
+
+  const strip = w.items.map((it, k) => {
+    const done = it.sets.length && it.sets.every((s) => s.ok);
+    return `<button class="ex-pill ${k === i ? 'on' : ''} ${done ? 'done' : ''}" data-act="goto" data-i="${k}" aria-label="Exercice ${k + 1}, ${esc(EXERCISES[it.ex]?.name || it.ex)}${done ? ', fait' : ''}">${done && k !== i ? icon('check') : ''}${esc(tagOf(it, k))}</button>`;
+  }).join('');
 
   root.innerHTML = `
     <div class="bar" id="bar">
-      <button class="bar-back" data-act="back">${icon('back')}Semaine</button>
-      <span class="bar-title">${esc(w.name)}</span>
+      <button class="bar-back" data-act="back" aria-label="Revenir à la semaine">${icon('close')}</button>
+      <span class="bar-title">${code ? `Séance ${esc(code)}, ` : ''}${w.done ? fmtDate(w.date, { weekday: 'long', day: 'numeric', month: 'long' }) : `<span id="elapsed">0</span> min`}</span>
       <span class="bar-end">${w.done ? '' : `<button class="link" data-act="finish">Terminer</button>`}<button class="icon-btn" data-act="menu" aria-label="Options de la séance">${icon('more')}</button></span>
     </div>
-    <div class="ses-hd">
-      <p class="kicker"><span class="date-field">${code ? `Séance ${esc(code)}, ` : ''}${fmtDate(w.date, { weekday: 'long', day: 'numeric', month: 'long' })}<input type="date" data-f="date" value="${w.date}" aria-label="Changer la date"></span>${w.deload ? ', décharge' : ''}</p>
-      <h1>${esc(w.name)}</h1>
-      <div class="ses-stats">
-        <div class="ses-stat"><span class="num" id="elapsed">${w.done && st.dur ? fmtDuration(st.dur).replace(' min', '') : '0'}</span><span>minutes</span></div>
-        <div class="ses-stat"><span class="num">${okAll}<span class="faint">/${total}</span></span><span>séries</span></div>
-        <div class="ses-stat"><span class="num">${fmt(st.volume / 1000, 1)}</span><span>tonnes</span></div>
-      </div>
-      <div class="progress"><i style="width:${total ? (okAll / total) * 100 : 0}%"></i></div>
-    </div>
-    ${w.done ? `<p class="note" style="margin-bottom:14px">Séance validée${w.feel ? `, ressenti ${w.feel} sur 10` : ''}. Tes corrections sont enregistrées automatiquement.</p>` : ''}
-    ${w.items.map((it, i) => exHTML(w, it, i)).join('')}
+    <nav class="ex-strip" aria-label="Exercices">${strip}<button class="ex-pill all" data-act="overview">Tout voir</button></nav>
+    ${w.done ? `<p class="note ses-done-note">Séance validée${w.feel ? `, ressenti ${w.feel} sur 10` : ''}, ${st.sets} séries, ${fmt(st.volume / 1000, 1)} t. Tes corrections sont enregistrées.</p>` : ''}
+    ${w.deload && !w.done ? `<p class="note ses-done-note">Semaine de décharge : moitié des séries, mêmes charges.</p>` : ''}
+    ${w.items.length ? focusHTML(w, i, j) : '<p class="note" style="margin-top:20px">Aucun exercice. Ajoute-en un depuis le menu de la séance.</p>'}
     ${w.notes ? `<div class="section"><div class="section-hd"><h2>Notes</h2></div><p class="note">${esc(w.notes)}</p></div>` : ''}
     <div class="ses-end">${w.done
       ? `<button class="btn wide" data-act="back">Fermer</button>`
-      : `<button class="btn primary wide" data-act="finish">Terminer la séance</button>`}</div>`;
+      : `<button class="btn wide" data-act="finish">Terminer la séance</button>`}</div>`;
 
   if (!w.done) {
     const el = root.querySelector('#elapsed');
     const upd = () => { el.textContent = Math.max(0, Math.round((Date.now() - w.start) / 60000)); };
     upd();
     tick = setInterval(upd, 15000);
-  } else if (st.dur) {
-    root.querySelector('#elapsed').textContent = Math.round(st.dur / 60000);
   }
+  root.querySelector('.ex-pill.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const inputs = root.querySelectorAll('.cur-val input');
+  inputs.forEach(fitInput);
+  if (document.fonts) document.fonts.ready.then(() => inputs.forEach(fitInput));
 
-  const bar = root.querySelector('#bar');
   if (onScroll) window.removeEventListener('scroll', onScroll);
-  onScroll = () => bar.classList.toggle('scrolled', window.scrollY > 70);
-  window.addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
+  onScroll = null;
 
   root.addEventListener('input', (e) => {
     const f = e.target.dataset.f;
-    if (!f) return;
-    if (f === 'date') {
-      if (e.target.value) { w.date = e.target.value; save(); refresh(); }
-      return;
-    }
+    if (!f || f === 'date') return;
     const s = w.items[+e.target.dataset.i].sets[+e.target.dataset.j];
     s[f] = e.target.value.trim();
+    if (e.target.matches('.cur-val input')) fitInput(e.target);
     saveSoon();
+  });
+  root.addEventListener('focusin', (e) => { if (e.target.matches('.cur-val input')) e.target.select(); });
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('.cur-val input')) { e.preventDefault(); e.target.blur(); }
   });
 
   root.addEventListener('click', (e) => {
     const t = e.target.closest('[data-act]');
     if (!t) return;
     const a = t.dataset.act;
-    const i = +t.dataset.i;
-    const it = w.items[i];
+    const ti = t.dataset.i !== undefined ? +t.dataset.i : i;
+    const it = w.items[ti];
     if (a === 'back') { if (w.done) stopRest(); go('#/week'); }
-    else if (a === 'check') check(root, w, i, +t.dataset.j);
-    else if (a === 'addset') {
+    else if (a === 'goto') { focusI = ti; focusJ = null; refresh(); window.scrollTo(0, 0); }
+    else if (a === 'sel') { focusJ = +t.dataset.j; refresh(); }
+    else if (a === 'overview') overviewSheet(w);
+    else if (a === 'check') check(w, ti, +t.dataset.j);
+    else if (a === 'step') {
+      const s = w.items[i].sets[j];
+      const f = t.dataset.f;
+      const ph = defaults(w, i, j);
+      const base = s[f] !== '' ? num(s[f]) : num(ph[f]);
+      const v = Math.max(0, (isNaN(base) ? 0 : base) + +t.dataset.d);
+      s[f] = f === 'reps' ? String(Math.round(v)) : inVal(v);
+      save(); refresh();
+    } else if (a === 'rir') {
+      w.items[i].sets[j].rir = t.dataset.v;
+      save(); refresh();
+    } else if (a === 'addset') {
       const lastSet = it.sets[it.sets.length - 1];
       it.sets.push({ kg: lastSet ? lastSet.kg : '', reps: '', rir: '', ok: false });
       it.target.sets = it.sets.length;
+      focusI = ti; focusJ = it.sets.length - 1;
       save(); refresh();
-    } else if (a === 'menu-ex') exMenu(w, i);
+    } else if (a === 'menu-ex') exMenu(w, ti);
     else if (a === 'finish') finishSheet(w);
     else if (a === 'menu') menuSheet(w);
   });
 }
 
-function check(root, w, i, j) {
+// Le champ prend la largeur du chiffre, pour que « kg » reste collé au nombre
+let mirror = null;
+function fitInput(el) {
+  if (!mirror) {
+    mirror = document.createElement('span');
+    mirror.setAttribute('aria-hidden', 'true');
+    mirror.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:pre';
+    document.body.appendChild(mirror);
+  }
+  const cs = getComputedStyle(el);
+  mirror.style.fontFamily = cs.fontFamily;
+  mirror.style.fontSize = cs.fontSize;
+  mirror.style.fontWeight = cs.fontWeight;
+  mirror.style.letterSpacing = cs.letterSpacing;
+  mirror.style.fontVariantNumeric = cs.fontVariantNumeric;
+  mirror.textContent = el.value || el.placeholder || '0';
+  el.style.width = Math.ceil(mirror.getBoundingClientRect().width + 6) + 'px';
+}
+
+function check(w, i, j) {
   const it = w.items[i];
   const s = it.sets[j];
   const ex = EXERCISES[it.ex] || {};
+  const before = focusI;
   if (!s.ok) {
-    const row = root.querySelector(`.set[data-i="${i}"][data-j="${j}"]`);
-    for (const f of ['kg', 'reps', 'rir']) {
-      const inp = row.querySelector(`[data-f="${f}"]`);
-      if (inp && s[f] === '' && inp.placeholder) s[f] = inp.placeholder;
-    }
+    const ph = defaults(w, i, j);
+    for (const f of ['kg', 'reps', 'rir']) if (s[f] === '' && ph[f] !== '') s[f] = ph[f];
     if (isNaN(num(s.reps)) || num(s.reps) <= 0) { toast('Indique le nombre de répétitions'); return; }
     s.ok = true;
     unlockAudio();
     if (!w.done) {
       const allDone = w.items.every((x) => x.sets.every((y) => y.ok));
-      if (allDone) { stopRest(); toast('Toutes les séries sont faites'); }
-      else if (it.target.ss && !it.target.rest) toast(`Enchaîne avec ${EXERCISES[w.items[i + 1]?.ex]?.name || 'l’exercice suivant'}`);
-      else if (it.target.rest) startRest(it.target.rest, ex.name || 'Repos');
-    }
+      const prev = w.items[i - 1];
+      if (allDone) { stopRest(); toast('Toutes les séries sont faites'); focusI = i; focusJ = null; }
+      else if (it.target.ss && !it.target.rest && w.items[i + 1] && firstOpen(w.items[i + 1]) >= 0) {
+        // superset : on passe tout de suite à l'exercice suivant
+        focusI = i + 1; focusJ = null;
+        toast(`Enchaîne avec ${EXERCISES[w.items[i + 1].ex]?.name || 'l’exercice suivant'}`);
+      } else {
+        if (it.target.rest) startRest(it.target.rest, ex.name || 'Repos');
+        if (prev && prev.target.ss && !prev.target.rest && firstOpen(prev) >= 0) { focusI = i - 1; focusJ = null; }
+        else if (firstOpen(it) >= 0) { focusI = i; focusJ = null; }
+        else {
+          const after = [...w.items.keys()].map((k) => (i + 1 + k) % w.items.length).find((k) => firstOpen(w.items[k]) >= 0);
+          focusI = after ?? i; focusJ = null;
+        }
+      }
+    } else { focusJ = null; }
   } else {
     s.ok = false;
+    focusI = i; focusJ = j;
   }
   save();
   refresh();
+  if (focusI !== before) window.scrollTo(0, 0);
+  else if (document.body.classList.contains('has-rest')) {
+    // garder la série suivante visible au-dessus de l'eau
+    const el = document.querySelector('.cur-label');
+    if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 64));
+  }
+}
+
+function overviewSheet(w) {
+  openSheet({
+    title: 'Exercices',
+    html: `<div class="rows">${w.items.map((it, k) => {
+      const ok = it.sets.filter((s) => s.ok).length;
+      const done = ok === it.sets.length && it.sets.length > 0;
+      return `<button class="row tap ov-row ${done ? 'done' : ''}" style="width:100%;text-align:left" data-act="goto" data-i="${k}">
+        <span class="ov-tag">${esc(tagOf(it, k))}</span>
+        <span class="row-main"><span class="row-title">${esc(EXERCISES[it.ex]?.name || it.ex)}</span><span class="row-sub">${ok} série${ok > 1 ? 's' : ''} sur ${it.sets.length}</span></span>
+        ${done ? icon('check').replace('class="ic"', 'class="ic" style="color:var(--accent-ink)"') : ''}</button>`;
+    }).join('')}</div>`,
+    onAction(act, el, e, sheet) {
+      if (act !== 'goto') return;
+      focusI = +el.dataset.i; focusJ = null;
+      sheet.close(); refresh(); window.scrollTo(0, 0);
+    },
+  });
 }
 
 function exMenu(w, i) {
@@ -351,6 +472,7 @@ function menuSheet(w) {
   openSheet({
     title: 'Séance',
     html: `<div class="rows">
+      <label class="row"><span class="row-main"><span class="row-title">Date</span></span><input type="date" class="field sm" data-f="date" value="${w.date}" aria-label="Date de la séance"></label>
       <button class="row tap" style="width:100%;text-align:left" data-act="add"><span class="row-main"><span class="row-title">Ajouter un exercice</span></span>${icon('next').replace('class="ic"', 'class="ic chev"')}</button>
       <button class="row tap" style="width:100%;text-align:left" data-act="del"><span class="row-main"><span class="row-title" style="color:var(--red)">Supprimer cette séance</span></span></button>
     </div>`,
@@ -361,6 +483,9 @@ function menuSheet(w) {
         save(); stopRest(); sheet.close(); go('#/week');
         toast('Séance supprimée');
       } else if (act === 'add') { sheet.close(); addExerciseSheet(w); }
+    },
+    onInput(el) {
+      if (el.dataset.f === 'date' && el.value && el.value !== w.date) { w.date = el.value; save(); refresh(); toast('Date changée'); }
     },
   });
 }
@@ -388,8 +513,8 @@ function addExerciseSheet(w) {
         const alts = Object.keys(EXERCISES).filter((x) => x !== k && EXERCISES[x].m[0] === ex.m[0]).slice(0, 4);
         tpl.items.push({ slot, tag: String(tpl.items.length), ex: k, alts, sets: 3, min: target.min, max: target.max, rir: target.rir, rest: target.rest });
       }
-      save(); sheet.close(); refresh();
-      setTimeout(() => document.getElementById('ex-' + (w.items.length - 1))?.scrollIntoView({ behavior: 'smooth' }), 50);
+      focusI = w.items.length - 1; focusJ = null;
+      save(); sheet.close(); refresh(); window.scrollTo(0, 0);
     },
   });
 }

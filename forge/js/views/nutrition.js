@@ -66,24 +66,28 @@ export function render(root, dateParam) {
   const pct = Math.min(100, (tot.kcal / tg.kcal) * 100);
 
   const dayLabel = d === t0 ? 'Aujourd’hui' : d === addDays(t0, -1) ? 'Hier' : fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
+  const longDate = fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
   let html = header({
-    title: 'Nutrition',
-    sub: `${dayLabel}${d === t0 ? ', ' + fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }) : ''}`,
+    title: 'Repas',
+    sub: d === t0 || d === addDays(t0, -1) ? `${dayLabel}, ${longDate}` : longDate.charAt(0).toUpperCase() + longDate.slice(1),
     actions: `<button class="icon-btn" data-act="prev" aria-label="Jour précédent">${icon('prev')}</button><button class="icon-btn" data-act="next" aria-label="Jour suivant">${icon('next')}</button>`,
   });
-  if (d !== t0) html += `<div class="link-row" style="margin:-8px 0 14px"><button class="link" data-act="today">Revenir à aujourd’hui</button></div>`;
+  if (d !== t0) html += `<div class="link-row" style="margin:-12px 0 10px"><button class="link" data-act="today">Revenir à aujourd’hui</button></div>`;
 
+  const goal = GOALS[state.profile.goal].label.toLowerCase();
+  html += `<section aria-label="Calories du jour">
+    <div class="kcal-left ${left < 0 ? 'over' : ''}">${fmt(Math.abs(left), 0)}</div>
+    <p class="kcal-sub">${left >= 0 ? `kcal restantes sur ${fmt(tg.kcal, 0)}` : `kcal au-dessus de la cible de ${fmt(tg.kcal, 0)}`}, objectif ${goal}</p>
+  </section>`;
+
+  // L'eau monte avec ce qui a été mangé
   const macro = (label, v, t) => `<div><div class="macro-l">${label}</div><div class="macro-v">${fmt(v, 0)}<small> / ${t} g</small></div><div class="macro-t"><i style="width:${Math.min(100, (v / t) * 100)}%"></i></div></div>`;
-  html += `<section>
-    <div class="hero-num"><span class="num">${fmt(tot.kcal, 0)}</span><span class="unit">sur ${fmt(tg.kcal, 0)} kcal</span></div>
-    <div class="kcal-track ${left < 0 ? 'over' : ''}"><i style="width:${pct}%"></i></div>
-    <p class="hero-sub">${left >= 0 ? `Il reste ${fmt(left, 0)} kcal.` : `<span class="neg">${fmt(-left, 0)} kcal au-dessus de la cible.</span>`} Objectif ${GOALS[state.profile.goal].label.toLowerCase()}.</p>
+  html += `<section class="tide" style="margin-top:${Math.round(38 + (1 - pct / 100) * 70)}px">
     <div class="macros">${macro('Protéines', tot.p, tg.p)}${macro('Glucides', tot.c, tg.c)}${macro('Lipides', tot.f, tg.f)}</div>
     <div class="duo">
       <button class="btn primary" data-act="scan">${icon('scan')}Scanner</button>
-      <button class="btn" data-act="add" data-meal="${defaultMeal()}">${icon('search')}Rechercher</button>
-    </div>
-  </section>`;
+      <button class="btn" data-act="add" data-meal="${defaultMeal()}">${icon('search')}Ajouter</button>
+    </div>`;
   if (d === t0) html += suggestionsHTML(d);
 
   for (const [m, label] of MEALS) {
@@ -107,10 +111,11 @@ export function render(root, dateParam) {
   html += `<section class="meal">
     <div class="meal-hd" style="border:0"><h2>Eau<span class="kc">${fmt(water / 1000, 2)} sur ${fmt(tg.water / 1000, 1)} L</span></h2>
       <div class="stepper"><button data-act="water" data-v="-250" aria-label="Retirer un verre">${icon('minus')}</button><button data-act="water" data-v="250" aria-label="Ajouter un verre de 25 cl">${icon('plus')}</button></div></div>
-    <div class="kcal-track" style="margin-top:4px"><i style="width:${Math.min(100, (water / tg.water) * 100)}%;background:var(--blue)"></i></div>
+    <div class="kcal-track" style="margin-top:6px"><i style="width:${Math.min(100, (water / tg.water) * 100)}%"></i></div>
   </section>`;
   if (!log.length && yest.length) html += `<div class="actions"><button class="btn" data-act="copyday">${icon('copy')}Reprendre toute la journée d’hier</button></div>`;
-  html += `<p class="caption" style="margin-top:26px">Les aliments de base sont des valeurs moyennes. Scanne un produit pour ses valeurs exactes.</p>`;
+  html += `<p class="caption" style="margin-top:26px">Les aliments de base sont des valeurs moyennes. Scanne un produit pour ses valeurs exactes.</p>
+  </section>`;
   root.innerHTML = html;
 
   root.addEventListener('click', (e) => {

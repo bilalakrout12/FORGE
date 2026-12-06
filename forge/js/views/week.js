@@ -8,16 +8,67 @@ import { enableDrag, clickSuppressed } from '../drag.js';
 import { openSheet, refresh, go, icon, toast, header } from '../ui.js';
 
 let weekMon = null;
-const DOW = ['', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
+const DOW = ['', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
 
 function restLabel(s) {
   if (!s) return 'enchaîner';
-  return s >= 60 ? `${Math.floor(s / 60)}\u00a0min${s % 60 ? '\u00a0' + (s % 60) : ''}` : `${s}\u00a0s`;
+  return s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ' ' + (s % 60) : ''}` : `${s} s`;
 }
 function range(mon) {
   const sun = addDays(mon, 6);
   const a = fmtDate(mon, { day: 'numeric', month: mon.slice(5, 7) === sun.slice(5, 7) ? undefined : 'long' });
   return `Du ${a} au ${fmtDate(sun, { day: 'numeric', month: 'long' })}`;
+}
+function exList(t) {
+  const names = t.items.map((it) => EXERCISES[it.ex]?.name || it.ex);
+  const head = names.slice(0, 3).join(', ');
+  return names.length > 3 ? `${head} et ${names.length - 3} autre${names.length - 3 > 1 ? 's' : ''}` : head;
+}
+
+// Ce qui s'affiche dans l'eau : la séance du jour, celle en cours, ou la suivante.
+function heroHTML(mon, t0, cur, pending) {
+  if (cur) {
+    const t = state.templates[cur.tpl];
+    const done = cur.items.reduce((s, it) => s + it.sets.filter((x) => x.ok).length, 0);
+    const total = cur.items.reduce((s, it) => s + it.sets.length, 0);
+    return `<p class="today-kicker">En cours depuis ${Math.max(1, Math.round((Date.now() - cur.start) / 60000))} min</p>
+      <h2 class="today-title">${t ? `Séance ${esc(t.code)}` : esc(cur.name)}</h2>
+      ${t ? `<p class="today-name">${esc(cur.name)}</p>` : ''}
+      <p class="today-meta">${done} séries sur ${total}</p>
+      <button class="btn primary wide today-cta" data-act="open" data-id="${cur.id}">Reprendre</button>`;
+  }
+  const todays = pending.filter((p) => p.date === t0);
+  if (todays.length) {
+    const t = todays[0].tpl;
+    return `<p class="today-kicker">Aujourd’hui, environ 55 min</p>
+      <h2 class="today-title">Séance ${esc(t.code)}</h2>
+      <p class="today-name">${esc(t.name)}</p>
+      <p class="today-meta">${esc(exList(t))}</p>
+      <button class="btn primary wide today-cta" data-act="start" data-tpl="${t.id}">Commencer</button>`;
+  }
+  const doneToday = state.workouts.filter((w) => w.done && w.date === t0);
+  if (doneToday.length) {
+    const w = doneToday[doneToday.length - 1];
+    const st = workoutStats(w);
+    const t = state.templates[w.tpl];
+    return `<p class="today-kicker">Aujourd’hui</p>
+      <h2 class="today-title">${t ? `Séance ${esc(t.code)}` : esc(w.name)}</h2>
+      <p class="today-name">Faite</p>
+      <p class="today-meta">${st.sets} séries, ${fmt(st.volume / 1000, 1)} t${st.dur ? `, ${fmtDuration(st.dur)}` : ''}</p>
+      <button class="btn wide today-cta" data-act="open" data-id="${w.id}">Voir la séance</button>`;
+  }
+  const next = pending.find((p) => p.date > t0);
+  if (next) {
+    const t = next.tpl;
+    return `<p class="today-kicker">Aujourd’hui, repos</p>
+      <p class="today-meta" style="margin-top:2px">Prochaine séance ${fmtDate(next.date, { weekday: 'long', day: 'numeric' })}</p>
+      <h2 class="today-title" style="margin-top:10px">Séance ${esc(t.code)}</h2>
+      <p class="today-name">${esc(t.name)}</p>
+      <button class="btn wide today-cta" data-act="preview" data-tpl="${t.id}" data-date="${next.date}">Voir le détail</button>`;
+  }
+  return `<p class="today-kicker">Aujourd’hui</p>
+    <p class="rest-day">Repos</p>
+    <p class="today-meta">${pending.length ? 'Une séance de la semaine n’a pas été faite.' : 'Plus aucune séance prévue cette semaine.'}</p>`;
 }
 
 export function render(root) {
@@ -51,18 +102,12 @@ export function render(root) {
     actions: `<button class="icon-btn" data-act="prev" aria-label="Semaine précédente">${icon('prev')}</button><button class="icon-btn" data-act="next" aria-label="Semaine suivante">${icon('next')}</button>`,
   });
 
-  if (!isThisWeek) html += `<div class="link-row" style="margin:-8px 0 14px"><button class="link" data-act="today">Revenir à cette semaine</button></div>`;
-  html += `<div class="metrics">
-    <div class="metric"><div class="metric-v">${done}<small>/${planned}</small></div><div class="metric-l">séances faites</div></div>
-    <div class="metric"><div class="metric-v">${kDays ? fmt(kSum / kDays, 0) : '–'}</div><div class="metric-l">kcal par jour${tg ? `, cible ${fmt(tg.kcal, 0)}` : ''}</div></div>
-    <div class="metric"><div class="metric-v">${wNow ? fmt(wNow, 1) : '–'}</div><div class="metric-l">kg en moyenne${dW !== null ? (Math.abs(dW) < 0.05 ? ', stable' : `, ${dW > 0 ? '+' : '−'}${fmt(Math.abs(dW), 1)}`) : ''}</div></div>
-  </div>`;
-
+  if (!isThisWeek) html += `<div class="link-row" style="margin:-12px 0 10px"><button class="link" data-act="today">Revenir à cette semaine</button></div>`;
   if (deload) {
     html += `<div class="notice"><p><b>Semaine de décharge.</b> Moitié des séries, mêmes charges, 3 à 4 reps en réserve.</p><button class="link" data-act="deload" data-v="0">Annuler</button></div>`;
   }
 
-  html += `<ol class="week">`;
+  html += `<ol class="days">`;
   for (let i = 0; i < 7; i++) {
     const d = addDays(mon, i);
     const wd = weekday(d);
@@ -71,46 +116,47 @@ export function render(root) {
 
     // séances validées ce jour-là
     for (const w of state.workouts.filter((x) => x.done && x.date === d)) {
-      const st = workoutStats(w);
-      const code = state.templates[w.tpl]?.code || '·';
+      const code = state.templates[w.tpl]?.code;
       body += `<button class="block is-done" data-act="open" data-id="${w.id}">
-        <span class="code">${esc(code)}</span>
-        <span class="block-main"><span class="block-title">${esc(w.name)}</span><span class="block-meta">${st.sets} séries, ${fmt(st.volume / 1000, 1)} t${st.dur ? `, ${fmtDuration(st.dur)}` : ''}</span></span>
-        <span class="block-end">${icon('check')}Faite</span></button>`;
+        <span class="block-main"><span class="block-title">${code ? `Séance ${esc(code)}` : esc(w.name)}</span><span class="block-meta">${code ? `, ${esc(w.name.toLowerCase())}` : ''}</span></span>
+        <span class="block-end">${icon('check')}faite</span></button>`;
     }
     // séance en cours
     if (cur && cur.date === d) {
-      const code = state.templates[cur.tpl]?.code || '·';
+      const code = state.templates[cur.tpl]?.code;
       body += `<button class="block is-live" data-act="open" data-id="${cur.id}">
-        <span class="code">${esc(code)}</span>
-        <span class="block-main"><span class="block-title">${esc(cur.name)}</span><span class="block-meta">Commencée à ${new Date(cur.start).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span></span>
-        <span class="block-end">En cours</span></button>`;
+        <span class="block-main"><span class="block-title">${code ? `Séance ${esc(code)}` : esc(cur.name)}</span><span class="block-meta">${code ? `, ${esc(cur.name.toLowerCase())}` : ''}</span></span>
+        <span class="block-end">en cours</span></button>`;
     }
     // séances prévues (déplaçables)
     for (const p of pending.filter((x) => x.date === d)) {
       const t = p.tpl;
       const missed = d < t0;
-      body += `<div class="block ${missed ? 'is-missed' : ''}" role="button" tabindex="0" data-drag data-act="preview" data-tpl="${t.id}" data-date="${d}" aria-label="${esc(t.name)}, maintenir pour déplacer">
-        <span class="code">${esc(t.code)}</span>
-        <span class="block-main"><span class="block-title">${esc(t.name)}</span><span class="block-meta">${t.items.length} exercices, 55 min</span></span>
-        <span class="block-end">${missed ? 'Non faite' : ''}${icon('grip').replace('class="ic"', 'class="ic grip"')}</span></div>`;
+      body += `<div class="block ${missed ? 'is-missed' : ''} ${d === t0 ? 'is-today' : ''}" role="button" tabindex="0" data-drag data-act="preview" data-tpl="${t.id}" data-date="${d}" aria-label="Séance ${esc(t.code)}, ${esc(t.name)}, maintenir pour déplacer">
+        <span class="block-main"><span class="block-title">Séance ${esc(t.code)}</span><span class="block-meta">, ${esc(t.name.toLowerCase())}</span></span>
+        <span class="block-end">${missed ? 'non faite' : ''}${icon('grip').replace('class="ic"', 'class="ic grip"')}</span></div>`;
     }
 
-    const tot = dayTotals(d);
-    const weigh = state.weights.find((w) => w.d === d);
-    const foot = [];
-    if (tot.kcal > 0) foot.push(`${fmt(tot.kcal, 0)} kcal, ${fmt(tot.p, 0)} g de protéines`);
-    if (weigh) foot.push(`${fmt(weigh.kg, 1)} kg`);
-
-    if (!body) body = `<div class="day-empty"><span>Repos</span><button class="icon-btn sm faint" data-act="add" data-date="${d}" aria-label="Ajouter une séance le ${DAY_NAMES[wd]}">${icon('plus')}</button></div>`;
-    html += `<li class="day ${cls}" data-drop="${d}">
-      <div class="day-date"><span class="dow">${d === t0 ? 'auj.' : DOW[wd]}</span><span class="dom">${+d.slice(8)}</span></div>
-      <div class="day-body">${body}${foot.length ? `<div class="day-foot">${foot.join(', ')}</div>` : ''}</div>
+    if (!body) body = `<div class="dl-rest"><span>repos</span><button class="icon-btn sm faint" data-act="add" data-date="${d}" aria-label="Ajouter une séance le ${DAY_NAMES[wd]}">${icon('plus')}</button></div>`;
+    html += `<li class="dayline ${cls}" data-drop="${d}">
+      <span class="dl-date">${DOW[wd]} ${+d.slice(8)}</span>
+      <div class="dl-body">${body}</div>
     </li>`;
   }
   html += `</ol>`;
-  if (pending.length) html += `<p class="hint">Maintiens une séance pour la déplacer sur un autre jour, ou la faire glisser vers la poubelle.</p>`;
-  if (!deload) html += `<div class="link-row" style="margin-top:18px"><button class="link" data-act="deload" data-v="1">Passer en semaine de décharge</button></div>`;
+  if (pending.length) html += `<p class="hint">Maintiens une séance pour la déplacer ou la jeter.</p>`;
+
+  // L'eau monte avec les séances faites
+  const ratio = planned ? Math.min(1, done / planned) : 0;
+  html += `<section class="tide" style="margin-top:${Math.round(40 + (1 - ratio) * 56)}px">
+    ${isThisWeek ? heroHTML(mon, t0, cur, pending) : `<p class="today-kicker">${idx > 0 ? `Semaine ${idx}` : 'Cette semaine-là'}</p><p class="rest-day">${done} séance${done > 1 ? 's' : ''} sur ${planned}</p>`}
+    <div class="metrics tide-metrics">
+      <div class="metric"><div class="metric-v">${done}<small> / ${planned}</small></div><div class="metric-l">séances faites</div></div>
+      <div class="metric"><div class="metric-v">${kDays ? fmt(kSum / kDays, 0) : '–'}</div><div class="metric-l">kcal par jour${tg ? `, cible ${fmt(tg.kcal, 0)}` : ''}</div></div>
+      <div class="metric"><div class="metric-v">${wNow ? fmt(wNow, 1) : '–'}</div><div class="metric-l">kg en moyenne${dW !== null ? (Math.abs(dW) < 0.05 ? ', stable' : `, ${dW > 0 ? '+' : '−'}${fmt(Math.abs(dW), 1)}`) : ''}</div></div>
+    </div>
+    ${deload ? '' : `<div class="link-row" style="margin-top:18px"><button class="link" style="color:var(--ink)" data-act="deload" data-v="1">Passer en semaine de décharge</button></div>`}
+  </section>`;
   root.innerHTML = html;
 
   root.addEventListener('click', (e) => {
@@ -123,6 +169,7 @@ export function render(root) {
     else if (a === 'today') { weekMon = mondayOf(today()); refresh(); }
     else if (a === 'open') go('#/session/' + t.dataset.id);
     else if (a === 'preview') preview(t.dataset.tpl, t.dataset.date, mon);
+    else if (a === 'start') startWorkout(t.dataset.tpl, today());
     else if (a === 'add') addSheet(t.dataset.date, mon);
     else if (a === 'deload') { state.deload[weekMon] = t.dataset.v === '1'; save(); refresh(); }
   });
