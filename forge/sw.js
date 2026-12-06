@@ -1,6 +1,6 @@
 // Service worker : l'app fonctionne hors-ligne et se met à jour en arrière-plan.
 // Quand tu modifies un fichier, change VERSION pour forcer la mise à jour.
-const VERSION = 'forge-v2.1.0';
+const VERSION = 'forge-v3.0.0';
 const ASSETS = [
   './',
   './index.html',
@@ -28,8 +28,8 @@ const ASSETS = [
   './js/views/nutrition.js',
   './js/views/body.js',
   './js/views/profile.js',
-  './fonts/BigShoulders-Bold.woff',
-  './fonts/BigShoulders-Regular.woff',
+  './fonts/BricolageGrotesque-Bold.woff',
+  './fonts/BricolageGrotesque-Regular.woff',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',

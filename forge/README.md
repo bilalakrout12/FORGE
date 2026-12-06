@@ -1,4 +1,4 @@
-# Forge – Muscu & Nutrition (V2)
+# Forge – Muscu & Nutrition (3.0, « Marée »)
 
 Web-app installable sur iPhone (PWA). Une fois installée, elle s'ouvre comme une vraie app, fonctionne hors-ligne et garde toutes les données **sur le téléphone** (rien n'est envoyé sur un serveur).
 
@@ -72,8 +72,9 @@ Le dépôt doit être public pour GitHub Pages en compte gratuit. Le code est vi
 
 ## Design
 
-- Palette « fonte et craie » : fond gris craie, encre gris fonte. Les couleurs des disques de compétition sont réservées à l'information : bleu (20 kg) pour les actions, rouge (25 kg) pour la suppression et les écarts négatifs, jaune (15 kg) pour les records, vert (10 kg) pour ce qui est fait ou en progrès.
-- Chiffres et titres en Big Shoulders (licence OFL, fichier `fonts/OFL.txt`), le reste dans la police système de l'iPhone.
+- Style « Marée » : fond clair, encre bleu nuit, eau turquoise. L'eau sert de jauge : elle monte avec les séances faites (Semaine) et ce qui a été mangé (Repas), et descend pendant le repos entre deux séries. Mode sombre automatique selon le réglage de l'iPhone.
+- En séance, un exercice à la fois : charge et répétitions en très grand, boutons +/−, réserve en un toucher, liste des séries en dessous.
+- Police Bricolage Grotesque, embarquée dans l'app (licence OFL, fichier `fonts/OFL-Bricolage.txt`).
 - Mode sombre automatique, qui suit le réglage de l'iPhone.
 
 ## Bon à savoir
@@ -89,6 +90,6 @@ Le dépôt doit être public pour GitHub Pages en compte gratuit. Le code est vi
 - Programme par défaut : `js/data/program.js`
 - Exercices et alternatives : `js/data/exercises.js`
 - Aliments de base : `js/data/foods.js`
-- Après chaque modification, change `VERSION` en haut de `sw.js` (par exemple `forge-v2.0.1`), sinon l'iPhone peut garder l'ancienne version en cache. La nouvelle version s'active au lancement suivant.
+- Après chaque modification, change `VERSION` en haut de `sw.js` (par exemple `forge-v3.0.1`), sinon l'iPhone peut garder l'ancienne version en cache. La nouvelle version s'active au lancement suivant.
 
 Tester sur ordinateur : `python3 -m http.server` dans le dossier, puis ouvrir http://localhost:8000.
