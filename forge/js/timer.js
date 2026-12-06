@@ -1,6 +1,6 @@
 // Minuteur de repos (basé sur l'heure réelle : continue même si l'écran se verrouille)
 // + maintien de l'écran allumé pendant la séance.
-import { state } from './store.js';
+import { state, esc } from './store.js';
 import { toast } from './ui.js';
 
 let endAt = 0, total = 0, iv = null, label = '';
@@ -37,7 +37,8 @@ function draw() {
   const left = Math.max(0, Math.round((endAt - Date.now()) / 1000));
   const pct = total ? (left / total) * 100 : 0;
   box.querySelector('.rest-time').textContent = mmss(left);
-  box.querySelector('.rest-bar span').style.width = pct + '%';
+  box.querySelector('.rest-of').textContent = `sur ${mmss(total)}`;
+  box.querySelector('.rest-water').style.height = pct + '%';
   if (left <= 0) {
     beep();
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
@@ -53,12 +54,14 @@ export function startRest(sec, what = 'Repos') {
   label = what;
   const box = el();
   box.hidden = false;
-  box.innerHTML = `<div class="rest-bar"><span></span></div>
-    <div class="rest-row">
-      <div class="rest-info"><span class="rest-label">${label}</span><span class="rest-time">${mmss(sec)}</span></div>
-      <button data-r="-15" aria-label="Retirer 15 secondes">−15</button>
-      <button data-r="15" aria-label="Ajouter 15 secondes">+15</button>
-      <button data-r="stop" class="rest-skip">Passer</button>
+  box.innerHTML = `<div class="rest-water" style="height:100%"></div>
+    <div class="rest-in">
+      <div class="rest-info"><div class="rest-top"><span class="rest-label">${label === 'Repos' ? 'Repos' : `Repos, ${esc(label.toLowerCase())}`}</span><span class="rest-of">sur ${mmss(sec)}</span></div><span class="rest-time" role="timer">${mmss(sec)}</span></div>
+      <div class="rest-btns">
+        <button data-r="-15" aria-label="Retirer 15 secondes">−15 s</button>
+        <button data-r="15" aria-label="Ajouter 15 secondes">+15 s</button>
+        <button data-r="stop" class="rest-skip">Passer</button>
+      </div>
     </div>`;
   clearInterval(iv);
   iv = setInterval(draw, 250);

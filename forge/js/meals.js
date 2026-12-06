@@ -8,6 +8,8 @@ import { addFlow } from './views/nutrition.js';
 const ORDER = ['pdj', 'dej', 'col', 'din'];
 const WEIGHT = { pdj: 0.25, dej: 0.35, col: 0.12, din: 0.28 };
 const LABEL = { pdj: 'petit-déjeuner', dej: 'déjeuner', col: 'collation', din: 'dîner' };
+const AU = { pdj: 'au petit-déjeuner', dej: 'au déjeuner', col: 'à la collation', din: 'au dîner' };
+const POUR = { pdj: 'le petit-déjeuner', dej: 'le déjeuner', col: 'la collation', din: 'le dîner' };
 const SEG = [['pdj', 'Matin'], ['dej', 'Midi'], ['col', 'Collation'], ['din', 'Soir']];
 
 const plural = (n, one, many) => (n > 1 ? many : one);
@@ -89,8 +91,8 @@ export function suggestionsHTML(date) {
   const intro = s.full
     ? `Ta cible du jour est atteinte. Si tu as encore faim, voici des collations légères et protéinées.`
     : `Il te reste ${fmt(Math.max(0, s.budget.left), 0)} kcal et ${fmt(s.budget.leftP, 0)} g de protéines aujourd’hui. Portions calculées pour environ ${fmt(s.budget.kcal, 0)} kcal.`;
-  return `<section class="section">
-    <div class="section-hd"><h2>Idées pour le ${s.full ? 'creux' : LABEL[meal]}</h2><button class="link" data-act="recipes" data-meal="${s.meal}">Tout voir</button></div>
+  return `<section class="idea">
+    <div class="section-hd"><h2>Idées pour ${s.full ? 'un creux' : POUR[meal]}</h2><button class="link" data-act="recipes" data-meal="${s.meal}">Tout voir</button></div>
     <p class="note">${intro}</p>
     <div class="rows" style="margin-top:10px">${s.list.map((x) => recipeRow(x)).join('')}</div>
     <div class="link-row" style="margin-top:10px"><button class="link" data-act="dishes">Mes plats${state.dishes.length ? ` (${state.dishes.length})` : ''}</button></div>
@@ -181,7 +183,7 @@ export function openRecipe(id, date, meal, startF = 1) {
     else if (a === 'log') {
       logPortion(date, m, { kind: 'recipe', id: r.id, name: r.name, kcal: r.kcal, p: r.p, c: r.c, f: r.f, fib: r.fib }, f);
       sheet.close(); refresh();
-      toast(`Ajouté au ${LABEL[m]} : ${r.name}`);
+      toast(`Ajouté ${AU[m]} : ${r.name}`);
     } else if (a === 'copy') {
       const items = r.ing.map(([k, g]) => {
         const d = INGREDIENTS[k];
@@ -297,7 +299,7 @@ export function openDishView(id, date, meal) {
     else if (a === 'log') {
       logPortion(date, m, { kind: 'dish', id: d.id, name: d.name, ...per }, f);
       sheet.close(); refresh();
-      toast(`Ajouté au ${LABEL[m]} : ${d.name}`);
+      toast(`Ajouté ${AU[m]} : ${d.name}`);
     } else if (a === 'edit') { sheet.close(); openDishEditor(d, date); }
   }
 }

@@ -79,6 +79,7 @@ export function header({ title, sub = '', actions = '' }) {
 export function icon(name) {
   const p = {
     back: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
+    close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     prev: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
     next: '<path d="M9.5 5.5L16 12l-6.5 6.5"/>',
     plus: '<path d="M12 5.5v13M5.5 12h13"/>',

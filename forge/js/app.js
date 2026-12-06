@@ -38,7 +38,8 @@ function renderMini(name) {
     const total = cur.items.reduce((s, it) => s + it.sets.length, 0);
     mini.querySelector('.mini-sub').textContent = `${Math.round((Date.now() - cur.start) / 60000)} min, ${done} séries sur ${total}`;
   };
-  mini.innerHTML = `<div class="mini-main"><div class="mini-title">${esc(cur.name)}</div><div class="mini-sub"></div></div><span class="mini-go">Reprendre</span>`;
+  const code = state.templates[cur.tpl]?.code;
+  mini.innerHTML = `<div class="mini-main"><div class="mini-title">${code ? `Séance ${esc(code)}, ` : ''}${esc(cur.name.toLowerCase())}</div><div class="mini-sub"></div></div><span class="mini-go">Reprendre</span>`;
   mini.onclick = () => go('#/session/' + cur.id);
   upd();
   miniTimer = setInterval(upd, 30000);
@@ -57,6 +58,7 @@ function render() {
   root.className = 'view view-' + name;
   main.appendChild(root);
 
+  document.documentElement.classList.toggle('tide-page', !!state.profile && (name === 'week' || name === 'nutrition' || !ROUTES[name]));
   if (!state.profile) {
     tabs.hidden = true;
     mini.hidden = true;

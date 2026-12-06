@@ -2,7 +2,7 @@
 import { DEFAULT_TEMPLATES } from './data/program.js';
 
 const KEY = 'muscu.v1';
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '3.0.0';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
